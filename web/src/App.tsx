@@ -29,6 +29,8 @@ import type {
 } from './types'
 import { normalizeVideoShorthand, splitSequence } from './video'
 
+const QUERY_MAX_HEIGHT = 168
+
 type RunOptions = {
   includeBoilerplate?: boolean
   dedup?: boolean
@@ -121,7 +123,7 @@ function App() {
   const [statusError, setStatusError] = useState<string | null>(null)
 
   const [query, setQuery] = useState('')
-  const queryRef = useRef<HTMLInputElement | null>(null)
+  const queryRef = useRef<HTMLTextAreaElement | null>(null)
   const stageRef = useRef<HTMLDivElement | null>(null)
   const mediaRef = useRef<MediaStageHandle | null>(null)
   const submitRef = useRef<SubmitHandle | null>(null)
@@ -201,6 +203,18 @@ function App() {
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    const element = queryRef.current
+    if (!element) return
+    const resize = () => {
+      element.style.height = 'auto'
+      element.style.height = `${Math.min(element.scrollHeight + 2, QUERY_MAX_HEIGHT)}px`
+    }
+    resize()
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [query])
 
   useEffect(() => {
     if (!selected) return
@@ -956,7 +970,7 @@ function App() {
   return (
     <div className="min-h-dvh bg-[#f7f7f5] text-slate-900 laptop:flex laptop:h-dvh laptop:flex-col laptop:overflow-hidden">
       <header className="sticky top-0 z-30 shrink-0 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-14 w-full max-w-[1800px] items-center gap-2 px-3 sm:gap-3 sm:px-5">
+        <div className="mx-auto flex min-h-14 w-full max-w-[1800px] items-center gap-2 px-3 py-2 sm:gap-3 sm:px-5">
           <div className="flex shrink-0 items-center gap-2">
             <div aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-lg bg-slate-900">
               <span className="grid grid-cols-2 gap-[3px]">
@@ -975,9 +989,9 @@ function App() {
             <div className="relative min-w-0 flex-1">
               <Icon
                 name="search"
-                className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
+                className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-500"
               />
-              <input
+              <textarea
                 ref={queryRef}
                 value={query}
                 onChange={(event) => {
@@ -985,31 +999,32 @@ function App() {
                   if (error) setError(null)
                 }}
                 onKeyDown={(event) => {
-                  if (
-                    !sequentialMode ||
-                    event.key !== 'Enter' ||
-                    !event.shiftKey ||
-                    event.nativeEvent.isComposing
-                  ) {
+                  if (event.nativeEvent.isComposing) return
+                  if (event.key !== 'Enter') return
+                  if (sequentialMode && event.shiftKey) {
+                    event.preventDefault()
+                    const input = event.currentTarget
+                    const start = input.selectionStart ?? query.length
+                    const end = input.selectionEnd ?? start
+                    const before = query.slice(0, start)
+                    const after = query.slice(end)
+                    const insert = before.trim() ? ' → ' : ''
+                    const next = `${before}${insert}${after}`
+                    setQuery(next)
+                    if (error) setError(null)
+                    window.requestAnimationFrame(() => {
+                      const position = before.length + insert.length
+                      input.setSelectionRange(position, position)
+                      input.focus()
+                    })
                     return
                   }
-                  event.preventDefault()
-                  const input = event.currentTarget
-                  const start = input.selectionStart ?? query.length
-                  const end = input.selectionEnd ?? start
-                  const before = query.slice(0, start)
-                  const after = query.slice(end)
-                  const insert = before.trim() ? ' → ' : ''
-                  const next = `${before}${insert}${after}`
-                  setQuery(next)
-                  if (error) setError(null)
-                  window.requestAnimationFrame(() => {
-                    const position = before.length + insert.length
-                    input.setSelectionRange(position, position)
-                    input.focus()
-                  })
+                  if (!event.shiftKey) {
+                    event.preventDefault()
+                    submitSearch()
+                  }
                 }}
-                type="search"
+                rows={1}
                 enterKeyHint="search"
                 autoComplete="off"
                 autoCorrect="off"
@@ -1026,9 +1041,9 @@ function App() {
                     : undefined
                 }
                 aria-label={sequentialMode ? 'Chuỗi sự kiện' : 'Mô tả sự kiện'}
-                className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50/70 pl-9 pr-10 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-500 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15"
+                className="min-h-10 max-h-[168px] w-full resize-none overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-10 text-sm leading-5 text-slate-900 outline-none transition-colors placeholder:text-slate-500 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/15"
               />
-              <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-slate-200 bg-white px-1 py-0.5 font-mono text-[10px] text-slate-500 sm:block">
+              <kbd className="pointer-events-none absolute right-2.5 top-2.5 hidden rounded border border-slate-200 bg-white px-1 py-0.5 font-mono text-[10px] text-slate-500 sm:block">
                 /
               </kbd>
             </div>

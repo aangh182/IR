@@ -37,7 +37,7 @@ embed:
   dim: 512
   batch_size: 128
   fp16: true
-  default: clip
+  default: siglip2
   warmup_all: true       # nạp sẵn mọi profile lúc API khởi động để đổi model tức thì
   profiles:
     - name: clip
