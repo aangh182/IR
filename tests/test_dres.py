@@ -8,11 +8,13 @@ from ir.config import AppConfig, DresConfig
 from ir.dres import (
     DresClient,
     DresError,
+    dres_session_info,
     kis_answer,
     normalize_video_id,
     qa_answer,
     raw_submission,
     save_evaluation_id,
+    save_session_id,
     trake_answer,
 )
 
@@ -257,3 +259,22 @@ def test_session_resolution_order(tmp_path, monkeypatch) -> None:
     session_path.parent.mkdir(parents=True, exist_ok=True)
     session_path.write_text("from-file\n", encoding="utf-8")
     assert DresClient.from_config(cfg_file).session_id == "from-file"
+
+
+def test_saved_session_overrides_config_but_not_env(tmp_path, monkeypatch) -> None:
+    cfg = AppConfig(
+        artifacts_dir=tmp_path / "artifacts",
+        dres=DresConfig(session_id="from-config"),
+    )
+    monkeypatch.delenv("DRES_SESSION_ID", raising=False)
+
+    save_session_id(cfg, "  from-file  ")
+    assert dres_session_info(cfg) == ("from-file", "state")
+
+    monkeypatch.setenv("DRES_SESSION_ID", "from-env")
+    assert dres_session_info(cfg) == ("from-env", "env")
+
+    monkeypatch.delenv("DRES_SESSION_ID")
+    save_session_id(cfg, None)
+    assert dres_session_info(cfg) == ("from-config", "config")
+    assert not (cfg.state_root / "dres_session").exists()

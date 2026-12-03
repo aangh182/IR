@@ -206,6 +206,7 @@ class SearchService:
         model: str | None = None,
         include_boilerplate: bool = False,
         dedup: bool | None = None,
+        translate: bool | None = None,
     ) -> SearchResponse:
         started = time.perf_counter()
         text = text.strip()
@@ -216,7 +217,8 @@ class SearchService:
         store, encoder, model_name = self._ensure_loaded(model)
         boilerplate = self._boilerplate.get(model_name)
         use_dedup = self.cfg.search.dedup if dedup is None else dedup
-        query_en = self._translate(text)
+        use_translate = self.cfg.translate.enabled if translate is None else translate
+        query_en = self._translate(text) if use_translate else text
         vector = encoder.encode(query_en)
         hits = self._search_candidates(
             store,
@@ -389,6 +391,7 @@ class SearchService:
         gap_penalty: float | None = None,
         include_boilerplate: bool = False,
         objects: list[list[str]] | None = None,
+        translate: bool | None = None,
     ) -> SequentialResponse:
         started = time.perf_counter()
         cleaned = [query.strip() for query in queries if query.strip()]
@@ -406,7 +409,8 @@ class SearchService:
         use_fuse = cfg.fuse_models if fuse_models is None else fuse_models
         use_objects = objects or []
 
-        translated = self._translate_many(cleaned)
+        use_translate = self.cfg.translate.enabled if translate is None else translate
+        translated = self._translate_many(cleaned) if use_translate else cleaned
 
         profiles = self.cfg.embed_profiles()
         names = list(profiles) if use_fuse else [model or self.cfg.embed.default]

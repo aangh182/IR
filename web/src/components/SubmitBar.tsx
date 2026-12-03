@@ -70,6 +70,30 @@ async function chooseEvaluation(evaluationId: string): Promise<void> {
   }
 }
 
+type SessionResult = {
+  configured: boolean
+  session_hint?: string | null
+  session_source?: string | null
+  user: DresStatus['user']
+}
+
+async function saveSession(sessionId: string): Promise<SessionResult> {
+  const response = await fetch('/api/dres/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session_id: sessionId }),
+  })
+  const body = (await response.json()) as SessionResult & { detail?: string }
+  if (!response.ok) throw new Error(body.detail ?? `HTTP ${response.status}`)
+  return body
+}
+
+const SOURCE_LABEL: Record<string, string> = {
+  env: 'biến môi trường DRES_SESSION_ID',
+  config: 'config.yaml',
+  state: 'đã lưu',
+}
+
 function buildAnswers(input: {
   kind: DresSubmitKind
   videoId: string
@@ -137,6 +161,10 @@ export const SubmitBar = forwardRef<SubmitHandle, Props>(function SubmitBar(
   const [reloadKey, setReloadKey] = useState(0)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [payloadOpen, setPayloadOpen] = useState(false)
+  const [sessionInput, setSessionInput] = useState('')
+  const [sessionBusy, setSessionBusy] = useState(false)
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null)
+  const [sessionError, setSessionError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
@@ -284,6 +312,30 @@ export const SubmitBar = forwardRef<SubmitHandle, Props>(function SubmitBar(
     }
   }
 
+  async function applySession(value: string) {
+    if (sessionBusy) return
+    setSessionBusy(true)
+    setSessionError(null)
+    setSessionNotice(null)
+    try {
+      const result = await saveSession(value)
+      setSessionInput('')
+      setSessionNotice(
+        result.configured
+          ? `Đã lưu session ${result.session_hint ?? ''}${
+              result.user ? ` · ${result.user.username}` : ''
+            }`
+          : 'Đã xoá session',
+      )
+      setReloadKey((value) => value + 1)
+      onEvaluationChange?.()
+    } catch (err) {
+      setSessionError(err instanceof Error ? err.message : 'Lỗi không xác định')
+    } finally {
+      setSessionBusy(false)
+    }
+  }
+
   return (
     <section
       aria-label="Nộp bài DRES"
@@ -345,6 +397,65 @@ export const SubmitBar = forwardRef<SubmitHandle, Props>(function SubmitBar(
       {advancedOpen && (
         <div className="mx-auto w-full max-w-[1800px] px-3 pb-2 sm:px-5">
           <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+            <div className="mb-2 border-b border-slate-100 pb-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[10px] font-medium text-slate-500">DRES session</span>
+                <input
+                  value={sessionInput}
+                  onChange={(event) => setSessionInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter') return
+                    event.preventDefault()
+                    void applySession(sessionInput)
+                  }}
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={
+                    status?.session_hint
+                      ? `Đang dùng session ${status.session_hint}`
+                      : 'Dán session id DRES'
+                  }
+                  aria-label="DRES session id"
+                  className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-xs text-slate-900 outline-none transition-colors placeholder:text-slate-500 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                />
+                <button
+                  type="button"
+                  onClick={() => void applySession(sessionInput)}
+                  disabled={sessionBusy || !sessionInput.trim()}
+                  className="h-8 rounded-lg bg-slate-900 px-3 text-[11px] font-medium text-white transition-colors hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/60 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-600"
+                >
+                  {sessionBusy ? 'Đang lưu...' : 'Lưu'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void applySession('')}
+                  disabled={sessionBusy || !configured}
+                  className="h-8 rounded-lg border border-slate-200 px-3 text-[11px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/60 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Xoá
+                </button>
+              </div>
+              <p className="mt-1 text-[10px]">
+                {sessionError ? (
+                  <span className="text-red-700">{sessionError}</span>
+                ) : sessionNotice ? (
+                  <span className="text-emerald-700">{sessionNotice}</span>
+                ) : status?.session_source ? (
+                  <span className="text-slate-500">
+                    Nguồn: {SOURCE_LABEL[status.session_source] ?? status.session_source}
+                    {status.session_hint ? ` · ${status.session_hint}` : ''}
+                    {status.session_source === 'env'
+                      ? ' — biến môi trường đang ghi đè, sửa env để đổi.'
+                      : ''}
+                  </span>
+                ) : (
+                  <span className="text-slate-500">
+                    Chưa có session — dán session id từ DRES.
+                  </span>
+                )}
+              </p>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[10px] font-medium text-slate-500">Loại bài</span>
               <div className="flex rounded-lg border border-slate-200 p-0.5">
@@ -456,17 +567,25 @@ export const SubmitBar = forwardRef<SubmitHandle, Props>(function SubmitBar(
                 }`}
               />
             </div>
-            <p
-              className={`truncate text-[10px] ${
-                timeInput && tsMs === null ? 'text-red-600' : 'text-slate-500'
-              }`}
-            >
-              {timeInput && tsMs === null
-                ? 'Thời gian không hợp lệ'
-                : `${status?.user ? status.user.username : 'DRES chưa cấu hình'}${
-                    status?.evaluation ? ` · ${status.evaluation.name}` : ''
-                  }${task ? ` · ${task.task_group}` : ''}`}
-            </p>
+            {timeInput && tsMs === null ? (
+              <p className="truncate text-[10px] text-red-600">Thời gian không hợp lệ</p>
+            ) : status === null ? (
+              <p className="truncate text-[10px] text-slate-500">Đang kiểm tra DRES…</p>
+            ) : configured ? (
+              <p className="truncate text-[10px] text-slate-500">
+                {status.user ? status.user.username : 'DRES sẵn sàng'}
+                {status.evaluation ? ` · ${status.evaluation.name}` : ''}
+                {task ? ` · ${task.task_group}` : ''}
+              </p>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAdvancedOpen(true)}
+                className="truncate text-[10px] text-amber-700 underline decoration-dotted underline-offset-2 transition-colors hover:text-amber-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+              >
+                DRES chưa cấu hình · nhập session id
+              </button>
+            )}
           </div>
         </div>
 

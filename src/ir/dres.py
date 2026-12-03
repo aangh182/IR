@@ -23,20 +23,32 @@ __all__ = [
     "answer_kind_for_group",
     "dres_evaluation_id",
     "dres_session",
+    "dres_session_info",
     "kis_answer",
     "qa_answer",
     "raw_submission",
     "save_evaluation_id",
+    "save_session_id",
     "trake_answer",
 ]
 
 
 def dres_session(cfg: AppConfig) -> str | None:
-    return (
-        os.environ.get("DRES_SESSION_ID")
-        or cfg.dres.session_id
-        or _session_from_file(cfg)
-    )
+    session, _ = dres_session_info(cfg)
+    return session
+
+
+def dres_session_info(cfg: AppConfig) -> tuple[str | None, str | None]:
+    env_value = (os.environ.get("DRES_SESSION_ID") or "").strip()
+    if env_value:
+        return env_value, "env"
+    file_value = _session_from_file(cfg)
+    if file_value:
+        return file_value, "state"
+    config_value = (cfg.dres.session_id or "").strip()
+    if config_value:
+        return config_value, "config"
+    return None, None
 
 
 def dres_evaluation_id(cfg: AppConfig) -> str | None:
@@ -45,6 +57,17 @@ def dres_evaluation_id(cfg: AppConfig) -> str | None:
         or cfg.dres.evaluation_id
         or _evaluation_from_file(cfg)
     )
+
+
+def save_session_id(cfg: AppConfig, session_id: str | None) -> None:
+    path = cfg.state_root / "dres_session"
+    value = (session_id or "").strip()
+    if not value:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(value, encoding="utf-8")
+    path.chmod(0o600)
 
 
 def save_evaluation_id(cfg: AppConfig, evaluation_id: str | None) -> None:
@@ -210,11 +233,11 @@ class DresClient:
         self.timeout = timeout
 
     @classmethod
-    def from_config(cls, cfg: AppConfig) -> DresClient:
+    def from_config(cls, cfg: AppConfig, *, session_id: str | None = None) -> DresClient:
         base_url = os.environ.get("DRES_BASE_URL") or cfg.dres.base_url
         return cls(
             base_url,
-            dres_session(cfg) or "",
+            session_id if session_id is not None else dres_session(cfg) or "",
             evaluation_id=dres_evaluation_id(cfg),
             timeout=cfg.dres.timeout_sec,
         )

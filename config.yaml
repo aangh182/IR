@@ -110,11 +110,11 @@ sequential:
 
 translate:
   enabled: true
-  model: gemini-3.1-flash-lite
+  model: gemini-3.5-flash-lite
   api_key: null          # không đặt key trong file này (được git track)
   api_key_env: GEMINI_API_KEY
   base_url: https://generativelanguage.googleapis.com/v1beta
-  timeout_sec: 15.0
+  timeout_sec: 10.0
 
 dres:
   base_url: https://aiclub.uit.edu.vn/dres

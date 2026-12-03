@@ -139,11 +139,11 @@ class SequentialConfig(BaseModel):
 
 class TranslateConfig(BaseModel):
     enabled: bool = True
-    model: str = "gemini-3.1-flash-lite"
+    model: str = "gemini-3.5-flash-lite"
     api_key: str | None = None
     api_key_env: str = "GEMINI_API_KEY"
     base_url: str = "https://generativelanguage.googleapis.com/v1beta"
-    timeout_sec: float = 15.0
+    timeout_sec: float = 10.0
 
 
 class DresConfig(BaseModel):

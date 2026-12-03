@@ -19,6 +19,7 @@ export type IconName =
   | 'tag'
   | 'more'
   | 'document'
+  | 'translate'
 
 const paths: Record<IconName, ReactNode> = {
   search: (
@@ -106,6 +107,14 @@ const paths: Record<IconName, ReactNode> = {
       <path d="M6 3h8l4 4v14H6z" />
       <path d="M14 3v5h5" />
       <path d="M9 13h6M9 17h6" />
+    </>
+  ),
+  translate: (
+    <>
+      <path d="M4 5h9M8.5 5v2c0 3.5-2 6-4.5 7.5" />
+      <path d="M5.5 10.5c1.3 2 3.2 3.4 5.5 4" />
+      <path d="m12.5 20 4-11 4 11" />
+      <path d="M14 16.5h5" />
     </>
   ),
 }

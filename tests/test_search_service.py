@@ -531,3 +531,58 @@ def test_search_rejects_empty_query(tmp_path, monkeypatch) -> None:
 
     with pytest.raises(ValueError):
         SearchService(cfg, translator=_Translator()).search("   ")
+
+
+def test_search_with_translate_disabled_uses_raw_query(tmp_path, monkeypatch) -> None:
+    cfg = AppConfig(
+        corpus_dir=tmp_path / "corpus",
+        artifacts_dir=tmp_path / "artifacts",
+    )
+    init_db(cfg.db_path)
+
+    with closing(connect(cfg.db_path)) as conn:
+        upsert_video(
+            conn,
+            Video(
+                video_id="V1",
+                path=str(tmp_path / "V1.mp4"),
+                duration_ms=60_000,
+                fps=25.0,
+            ),
+        )
+        conn.execute(
+            "INSERT INTO shots (video_id, generation, shot_idx, start_ms, end_ms) "
+            "VALUES ('V1', 0, 0, 0, 30000)"
+        )
+        conn.commit()
+        uids = [
+            insert_keyframe(
+                conn,
+                Keyframe(
+                    video_id="V1",
+                    shot_idx=0,
+                    kf_idx=kf_idx,
+                    ts_ms=ts_ms,
+                    path=f"keyframes/V1/g0/000000_{kf_idx:03d}.jpg",
+                ),
+            )
+            for kf_idx, ts_ms in ((0, 5000), (1, 8000))
+        ]
+
+    vectors = np.zeros((2, cfg.embed.dim), dtype=np.float32)
+    vectors[0, 0] = 1.0
+    vectors[1, 0] = 0.9
+    vectors[1, 1] = 0.4
+    _write_embeddings(cfg.embeddings_dir, vectors, np.asarray(uids), cfg.embed.model)
+
+    encoder = _FakeEncoder(vectors[0].copy())
+    monkeypatch.setattr(service_module, "TextEncoder", lambda *args, **kwargs: encoder)
+    translator = _Translator("an english query")
+
+    response = SearchService(cfg, translator=translator).search(
+        "người đàn ông", top_k=2, translate=False
+    )
+
+    assert translator.inputs == []
+    assert encoder.inputs == ["người đàn ông"]
+    assert response.translated_query == "người đàn ông"

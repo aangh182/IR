@@ -29,18 +29,13 @@ import type {
 } from './types'
 import { normalizeVideoShorthand, splitSequence } from './video'
 
-const EXAMPLES = [
-  'người phát biểu tại hội nghị',
-  'xe màu đỏ chạy trên đường',
-  'người dẫn chương trình đứng trước màn hình',
-]
-
 type RunOptions = {
   includeBoilerplate?: boolean
   dedup?: boolean
   topK?: number
   model?: string
   objects?: ObjectFilter[]
+  translate?: boolean
 }
 
 type ResultsSnapshot = {
@@ -139,6 +134,7 @@ function App() {
   const [objectOptions, setObjectOptions] = useState<ObjectFacet[]>([])
   const [includeBoilerplate, setIncludeBoilerplate] = useState(false)
   const [dedup, setDedup] = useState(true)
+  const [translateQuery, setTranslateQuery] = useState(true)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [dresRevision, setDresRevision] = useState(0)
@@ -364,6 +360,7 @@ function App() {
           fuse_models: true,
           include_boilerplate: includeBoilerplate,
           objects: cleaned.map(() => serializeObjects(objectFilters)),
+          translate: translateQuery,
         }),
       })
       if (!response.ok) throw new Error(await responseError(response))
@@ -401,6 +398,7 @@ function App() {
     const useTopK = options.topK ?? topK
     const useModel = options.model ?? selectedModel
     const useObjects = options.objects ?? objectFilters
+    const useTranslate = options.translate ?? translateQuery
 
     setLoading(true)
     setError(null)
@@ -424,6 +422,7 @@ function App() {
           model: useModel || undefined,
           include_boilerplate: showBoilerplate,
           dedup: useDedup,
+          translate: useTranslate,
         }),
       })
       if (!response.ok) throw new Error(await responseError(response))
@@ -785,6 +784,12 @@ function App() {
     runCurrent({ dedup: next })
   }
 
+  function changeTranslate(next: boolean) {
+    setTranslateQuery(next)
+    if (!next) setTranslatedQuery('')
+    runCurrent({ translate: next })
+  }
+
   function openObjectDrawer() {
     setFiltersOpen(false)
     setObjectDrawerOpen(true)
@@ -1085,6 +1090,30 @@ function App() {
 
           <button
             type="button"
+            onClick={() => changeTranslate(!translateQuery)}
+            disabled={loading}
+            aria-pressed={translateQuery}
+            aria-label="Dịch query sang tiếng Anh"
+            title={
+              translateQuery
+                ? 'Đang dịch query sang tiếng Anh (Gemini) — bấm để tắt cho nhanh hơn'
+                : 'Không dịch — dùng query gốc trực tiếp'
+            }
+            className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/60 disabled:cursor-not-allowed disabled:opacity-50 ${
+              translateQuery
+                ? 'border-blue-200 bg-blue-50 text-blue-800'
+                : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-900'
+            }`}
+          >
+            <Icon name="translate" className="h-4 w-4" />
+            <span className="hidden sm:inline">Dịch</span>
+            <span className="font-mono text-[10px] uppercase tracking-wide">
+              {translateQuery ? 'on' : 'off'}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setFiltersOpen((value) => !value)}
             aria-expanded={filtersOpen}
             aria-label="Bộ lọc"
@@ -1119,27 +1148,6 @@ function App() {
           </div>
         )}
       </header>
-
-      {!hasSearched && !query && (
-        <div className="shrink-0 border-b border-slate-100 bg-white px-3 py-1.5 sm:px-5">
-          <div className="mx-auto flex w-full max-w-[1800px] items-center gap-2 overflow-x-auto">
-            <span className="shrink-0 text-[11px] text-slate-500">Thử:</span>
-            {EXAMPLES.map((example) => (
-              <button
-                key={example}
-                type="button"
-                onClick={() => {
-                  setQuery(example)
-                  void runSearch(example)
-                }}
-                className="shrink-0 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/60"
-              >
-                {example}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
 
       {translatedQuery && translatedQuery !== lastQuery && (
         <div className="shrink-0 border-b border-slate-100 bg-white px-3 py-1.5 sm:px-5">
@@ -1278,6 +1286,9 @@ function App() {
                 }}
                 placeholder="12 016"
                 aria-label="Tìm theo mã video"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
                 spellCheck={false}
                 className="h-8 min-w-0 flex-1 rounded-md bg-slate-50 px-2 font-mono text-xs text-slate-900 outline-none transition-colors placeholder:text-slate-500 focus:bg-white focus:ring-2 focus:ring-blue-600/20"
               />

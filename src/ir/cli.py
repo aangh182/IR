@@ -300,6 +300,10 @@ def search(
         bool,
         typer.Option("--dedup/--no-dedup", help="Ẩn ảnh gần trùng trong top-k."),
     ] = True,
+    translate: Annotated[
+        bool,
+        typer.Option("--translate/--no-translate", help="Dịch query sang tiếng Anh."),
+    ] = True,
     as_json: Annotated[bool, typer.Option("--json", help="In JSON.")] = False,
 ) -> None:
     from .search.service import IndexUnavailableError, SearchService
@@ -314,6 +318,7 @@ def search(
             model=model,
             include_boilerplate=include_boilerplate,
             dedup=dedup,
+            translate=None if translate else False,
         )
     except (IndexUnavailableError, ValueError) as exc:
         typer.echo(str(exc), err=True)

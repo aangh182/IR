@@ -67,6 +67,52 @@ def test_dres_status_reports_task(client, monkeypatch) -> None:
     assert body["evaluation"]["id"] == "eval-1"
     assert body["task"]["name"] == "tkis-1"
     assert body["task"]["is_visual"] is False
+    assert body["session_hint"] == "…sion"
+    assert body["session_source"] == "config"
+
+
+def test_set_session_saves_and_clears(tmp_path, monkeypatch) -> None:
+    cfg = AppConfig(artifacts_dir=tmp_path / "artifacts")
+    monkeypatch.delenv("DRES_SESSION_ID", raising=False)
+    monkeypatch.delenv("DRES_EVALUATION_ID", raising=False)
+
+    def fake_request(self, method, path, *, body=None, with_status=False):
+        if path == "/api/v2/user":
+            return {"id": "u1", "username": "team06_t5", "role": "PARTICIPANT"}
+        raise AssertionError(path)
+
+    monkeypatch.setattr(DresClient, "_request", fake_request)
+
+    with TestClient(create_app(cfg)) as client:
+        response = client.post("/api/dres/session", json={"session_id": "  new-token  "})
+        assert response.status_code == 200
+        body = response.json()
+        assert body["configured"] is True
+        assert body["user"]["username"] == "team06_t5"
+        assert body["session_hint"] == "…oken"
+        assert body["session_source"] == "state"
+        assert (cfg.state_root / "dres_session").read_text(encoding="utf-8") == "new-token"
+
+        cleared = client.post("/api/dres/session", json={"session_id": ""})
+        assert cleared.status_code == 200
+        assert cleared.json()["configured"] is False
+        assert not (cfg.state_root / "dres_session").exists()
+
+
+def test_set_session_rejects_invalid_token(tmp_path, monkeypatch) -> None:
+    cfg = AppConfig(artifacts_dir=tmp_path / "artifacts")
+    monkeypatch.delenv("DRES_SESSION_ID", raising=False)
+
+    def boom(self, method, path, *, body=None, with_status=False):
+        raise DresError("HTTP 401: hết hạn", status=401)
+
+    monkeypatch.setattr(DresClient, "_request", boom)
+
+    with TestClient(create_app(cfg)) as client:
+        response = client.post("/api/dres/session", json={"session_id": "bad"})
+
+    assert response.status_code == 401
+    assert not (cfg.state_root / "dres_session").exists()
 
 
 def test_dres_status_lists_both_active_evaluations(client, monkeypatch) -> None:

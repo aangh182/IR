@@ -15,11 +15,14 @@ from ..dres import (
     DresClient,
     DresError,
     EvaluationInfo,
+    EvaluationSelection,
     dres_session,
+    dres_session_info,
     kis_answer,
     qa_answer,
     raw_submission,
     save_evaluation_id,
+    save_session_id,
     trake_answer,
 )
 from ..search.service import IndexUnavailableError, SearchService
@@ -39,6 +42,7 @@ class SearchRequest(BaseModel):
     model: str | None = None
     include_boilerplate: bool = False
     dedup: bool = True
+    translate: bool | None = None
 
 
 class SimilarRequest(BaseModel):
@@ -69,6 +73,7 @@ class SequentialRequest(BaseModel):
     gap_penalty: float | None = Field(default=None, ge=0, le=10)
     include_boilerplate: bool = False
     objects: list[list[str]] | None = None
+    translate: bool | None = None
 
 
 class DresSubmitRequest(BaseModel):
@@ -84,6 +89,16 @@ class DresSubmitRequest(BaseModel):
 
 class DresEvaluationRequest(BaseModel):
     evaluation_id: str | None = None
+
+
+class DresSessionRequest(BaseModel):
+    session_id: str | None = None
+
+
+def _session_hint(session_id: str | None) -> str | None:
+    if not session_id:
+        return None
+    return f"…{session_id[-4:]}" if len(session_id) > 4 else "…"
 
 
 def _config(request: Request) -> AppConfig:
@@ -141,6 +156,7 @@ def search(payload: SearchRequest, request: Request) -> SearchResponse:
             model=payload.model,
             include_boilerplate=payload.include_boilerplate,
             dedup=payload.dedup,
+            translate=payload.translate,
         )
     except IndexUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -195,6 +211,7 @@ def sequential(payload: SequentialRequest, request: Request) -> SequentialRespon
             gap_penalty=payload.gap_penalty,
             include_boilerplate=payload.include_boilerplate,
             objects=payload.objects,
+            translate=payload.translate,
         )
     except IndexUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -207,28 +224,53 @@ def sequential(payload: SequentialRequest, request: Request) -> SequentialRespon
 @router.get("/dres/status")
 def dres_status(request: Request) -> dict[str, object]:
     cfg = _config(request)
-    if not dres_session(cfg):
-        return {"configured": False, "user": None, "evaluation": None, "task": None}
-
-    try:
-        client = DresClient.from_config(cfg)
-        user = client._request("GET", "/api/v2/user") or {}
-        selection = client.resolve_evaluation()
-        evaluation = selection.selected
-        task = client.current_task(evaluation.id) if evaluation else None
-    except DresError as exc:
+    session, session_source = dres_session_info(cfg)
+    if not session:
         return {
-            "configured": True,
+            "configured": False,
             "user": None,
             "evaluation": None,
+            "evaluations": [],
+            "needs_choice": False,
             "task": None,
-            "error": str(exc),
+            "session_hint": None,
+            "session_source": None,
         }
 
-    return {
+    client = DresClient.from_config(cfg)
+    error: str | None = None
+
+    user: dict[str, Any] | None = None
+    try:
+        user = client._request("GET", "/api/v2/user") or {}
+    except DresError as exc:
+        error = str(exc)
+
+    try:
+        selection = client.resolve_evaluation()
+    except DresError as exc:
+        error = str(exc)
+        active: list[EvaluationInfo] = []
+        try:
+            active = [item for item in client.list_evaluations() if item.is_active]
+        except DresError:
+            pass
+        selection = EvaluationSelection(None, active, True)
+
+    evaluation = selection.selected
+    task = None
+    if evaluation is not None:
+        try:
+            task = client.current_task(evaluation.id)
+        except DresError as exc:
+            error = str(exc)
+
+    status: dict[str, object] = {
         "configured": True,
         "base_url": client.base_url,
-        "user": {"id": user.get("id"), "username": user.get("username"), "role": user.get("role")},
+        "user": None
+        if user is None
+        else {"id": user.get("id"), "username": user.get("username"), "role": user.get("role")},
         "evaluation": None
         if evaluation is None
         else {
@@ -248,7 +290,12 @@ def dres_status(request: Request) -> dict[str, object]:
             "duration": task.duration,
             "is_visual": task.is_visual,
         },
+        "session_hint": _session_hint(session),
+        "session_source": session_source,
     }
+    if error:
+        status["error"] = error
+    return status
 
 
 @router.get("/dres/query")
@@ -294,6 +341,46 @@ def dres_query(request: Request) -> dict[str, object]:
         "segments": query.segments,
         "has_image": query.has_image,
         "error": None,
+    }
+
+
+@router.post("/dres/session")
+def dres_set_session(payload: DresSessionRequest, request: Request) -> dict[str, object]:
+    cfg = _config(request)
+    value = (payload.session_id or "").strip()
+
+    if not value:
+        save_session_id(cfg, None)
+        save_evaluation_id(cfg, None)
+        session, source = dres_session_info(cfg)
+        return {
+            "configured": False,
+            "session_hint": _session_hint(session),
+            "session_source": source,
+            "user": None,
+        }
+
+    client = DresClient.from_config(cfg, session_id=value)
+    try:
+        user = client._request("GET", "/api/v2/user") or {}
+    except DresError as exc:
+        status = 401 if exc.status == 401 else 502
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+
+    previous, _ = dres_session_info(cfg)
+    if previous != value:
+        save_evaluation_id(cfg, None)
+    save_session_id(cfg, value)
+    session, source = dres_session_info(cfg)
+    return {
+        "configured": True,
+        "session_hint": _session_hint(session),
+        "session_source": source,
+        "user": {
+            "id": user.get("id"),
+            "username": user.get("username"),
+            "role": user.get("role"),
+        },
     }
 
 

@@ -126,6 +126,8 @@ export type DresStatus = {
   evaluations?: DresEvaluation[]
   needs_choice?: boolean
   task: DresTask | null
+  session_hint?: string | null
+  session_source?: 'env' | 'config' | 'state' | null
   error?: string
 }
 
